@@ -1,3 +1,4 @@
+import type { PresenceMessage } from '~/types/presence'
 import type { BoardObject, LiveCommand, ObjectChanges, ObjectTemplate, Rect, StyleChanges, TextObject } from '~/types/canvas-object'
 
 const TEXT_DEFAULTS = { text: '', fontSize: FONT_SIZES.M, bold: false }
@@ -16,20 +17,26 @@ const DEFAULTS: Record<BoardObject['type'], Rect & Partial<TextObject>> = {
 export function useBoard() {
   const api = $fetch.create({ baseURL: useRuntimeConfig().public.apiBase, credentials: 'include' })
   const live = useLive()
+  const presence = usePresence()
   const objects = useState<BoardObject[]>('objects', () => [])
 
   // Opens a board and its live connection: from now on, changes of the others arrive here.
   async function load(id: string) {
     objects.value = await api<BoardObject[]>(`/boards/${id}/objects`)
-    live.connect(id, applyCommand)
+    // Each handler only looks at its own message types.
+    live.connect(id, (message) => {
+      applyCommand(message)
+      presence.apply(message)
+    })
   }
 
   function leave() {
     live.disconnect()
+    presence.reset()
   }
 
   // A command from someone else: only changes the state, sends nothing back.
-  function applyCommand(command: LiveCommand) {
+  function applyCommand(command: LiveCommand | PresenceMessage) {
     if (command.type === 'create' && !objects.value.some(object => object.id === command.object.id)) {
       objects.value = [...objects.value, command.object]
     }

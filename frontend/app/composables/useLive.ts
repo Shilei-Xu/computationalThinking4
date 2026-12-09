@@ -1,4 +1,5 @@
 import type { LiveCommand } from '~/types/canvas-object'
+import type { PresenceMessage, PresenceUpdate } from '~/types/presence'
 
 // One connection for the whole app: useBoard is called in several components.
 let socket: WebSocket | null = null
@@ -8,10 +9,10 @@ let socket: WebSocket | null = null
 export function useLive() {
   const apiBase = useRuntimeConfig().public.apiBase
 
-  function connect(boardId: string, onCommand: (command: LiveCommand) => void) {
+  function connect(boardId: string, onMessage: (message: LiveCommand | PresenceMessage) => void) {
     disconnect()
     socket = new WebSocket(`${apiBase.replace(/^http/, 'ws')}/boards/${boardId}/live`)
-    socket.addEventListener('message', event => onCommand(JSON.parse(event.data)))
+    socket.addEventListener('message', event => onMessage(JSON.parse(event.data)))
   }
 
   function disconnect() {
@@ -20,7 +21,7 @@ export function useLive() {
   }
 
   // Commands sent while the connection is still opening go out as soon as it is open.
-  function send(command: LiveCommand) {
+  function send(command: LiveCommand | PresenceUpdate) {
     const current = socket
     if (!current) return
     const message = JSON.stringify(command)

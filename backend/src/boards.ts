@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { type Env, requireBoardMember } from './middleware.js'
+import { presentUserIds } from './rooms.js'
 import { addMember, deleteBoard, findProfileByEmail, getBoard, insertBoard, listBoards, listObjects, renameBoard } from './storage.js'
 
 // REST routes for the boards and for the objects on one board.
@@ -9,8 +10,10 @@ export const boards = new Hono<Env>()
 // Every route with a board id is only for members of that board.
 boards.use('/:id/*', requireBoardMember)
 
+// live: who is in the board right now (every person once), so the overview can show it.
 boards.get('/', async (c) => {
-  return c.json(await listBoards(c.get('user').id))
+  const list = await listBoards(c.get('user').id)
+  return c.json(list.map(board => ({ ...board, live: presentUserIds(board.id) })))
 })
 
 boards.post('/', async (c) => {

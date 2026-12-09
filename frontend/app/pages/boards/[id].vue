@@ -26,6 +26,11 @@ const editingId = ref<string | null>(null)
 const gesture = useObjectGesture(scale)
 useShortcuts(selectedId, editingId)
 
+// Who else is here: their pointers, selections and views. Own moving or zooming ends following.
+const { peers, lockedBy } = usePresence()
+const { followingId } = useFollow(offset, scale)
+useLocalPresence(offset, scale, selectedId)
+
 const selectedObject = computed(() => objects.value.find(object => object.id === selectedId.value))
 
 // The context bar lives in screen space, centered above the selected object.
@@ -64,7 +69,7 @@ function onEdit(object: BoardObject) {
     </Button>
   </div>
   <div v-else>
-    <InfiniteCanvas v-model:scale="scale" v-model:offset="offset" @pointerdown="selectedId = null">
+    <InfiniteCanvas v-model:scale="scale" v-model:offset="offset" @pointerdown="selectedId = null" @navigate="followingId = null">
       <component
         :is="VARIANTS[object.type]"
         v-for="object in objects"
@@ -72,13 +77,18 @@ function onEdit(object: BoardObject) {
         :object="object"
         :selected="object.id === selectedId"
         :editing="object.id === editingId"
+        :locked-color="lockedBy(object.id)?.color"
         @grab="(event: PointerEvent, mode: GestureMode) => onGrab(object, event, mode)"
         @edit="onEdit(object)"
         @edit-end="editingId = null"
         @text="(text: string) => updateText(object.id, text)"
         @resize="(rect: Rect) => resizeObject(object.id, rect)"
       />
+      <template v-for="peer in peers" :key="peer.peerId">
+        <PeerCursor v-if="peer.cursor" :peer="peer" :x="peer.cursor.x" :y="peer.cursor.y" :scale="scale" />
+      </template>
     </InfiniteCanvas>
+    <PresenceBar v-model:following="followingId" />
     <ObjectContextBar
       v-if="selectedObject"
       :object="selectedObject"

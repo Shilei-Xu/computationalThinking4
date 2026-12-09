@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import type { WSContext, WSEvents } from 'hono/ws'
 import type { Env } from './middleware.js'
+import { broadcast, join, leave, othersOf, peerOf } from './rooms.js'
 import { deleteObject, insertObject, updateObject, type BoardObject } from './storage.js'
 
 // The live connection of a board. Who may connect is checked once, at the handshake,
@@ -13,16 +14,6 @@ const CREATABLE = ['id', 'type', ...EDITABLE]
 
 function pick(source: Record<string, unknown>, keys: string[]) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => keys.includes(key)))
-}
-
-// One room per board, with the open connections of everyone looking at it.
-const rooms = new Map<string, Set<WSContext>>()
-
-function broadcast(boardId: string, sender: WSContext, command: object) {
-  const message = JSON.stringify(command)
-  for (const ws of rooms.get(boardId) ?? []) {
-    if (ws !== sender) ws.send(message)
-  }
 }
 
 // Updates are saved once an object has not changed for SAVE_DELAY,
@@ -65,12 +56,39 @@ function handle(boardId: string, sender: WSContext, command: Record<string, any>
   }
 }
 
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+// Who is where: passed on to the others, never saved. The server only remembers
+// viewport and selection in memory, so whoever comes later sees them right away.
+function handlePresence(boardId: string, sender: WSContext, message: Record<string, any>) {
+  const peer = peerOf(boardId, sender)
+  if (!peer) return
+  const { peerId } = peer
+  if (message.type === 'cursor' && isNumber(message.x) && isNumber(message.y)) {
+    broadcast(boardId, sender, { type: 'cursor', peerId, x: message.x, y: message.y })
+  }
+  else if (message.type === 'cursor-hide') {
+    broadcast(boardId, sender, { type: 'cursor-hide', peerId })
+  }
+  else if (message.type === 'viewport' && isNumber(message.x) && isNumber(message.y) && isNumber(message.scale) && message.scale > 0) {
+    peer.viewport = { x: message.x, y: message.y, scale: message.scale }
+    broadcast(boardId, sender, { type: 'viewport', peerId, ...peer.viewport })
+  }
+  else if (message.type === 'select' && (typeof message.objectId === 'string' || message.objectId === null)) {
+    peer.selectedId = message.objectId
+    broadcast(boardId, sender, { type: 'select', peerId, objectId: message.objectId })
+  }
+}
+
 export function liveEvents(c: Context<Env>): WSEvents {
   const boardId = c.req.param('id')!
+  const user = c.get('user')
   return {
+    // The newcomer learns who is already there; the others learn who comes.
     onOpen(_event, ws) {
-      if (!rooms.has(boardId)) rooms.set(boardId, new Set())
-      rooms.get(boardId)!.add(ws)
+      const peer = join(boardId, ws, user)
+      ws.send(JSON.stringify({ type: 'presence', you: peer, peers: othersOf(boardId, ws) }))
+      broadcast(boardId, ws, { type: 'join', peer })
     },
     onMessage(event, ws) {
       let command
@@ -80,12 +98,13 @@ export function liveEvents(c: Context<Env>): WSEvents {
       catch {
         return // Broken JSON is ignored, the server keeps running.
       }
-      if (command && typeof command === 'object') handle(boardId, ws, command)
+      if (!command || typeof command !== 'object') return
+      handle(boardId, ws, command)
+      handlePresence(boardId, ws, command)
     },
     onClose(_event, ws) {
-      const room = rooms.get(boardId)
-      room?.delete(ws)
-      if (room?.size === 0) rooms.delete(boardId)
+      const peer = leave(boardId, ws)
+      if (peer) broadcast(boardId, ws, { type: 'leave', peerId: peer.peerId })
     },
   }
 }

@@ -4,6 +4,8 @@ const MAX_SCALE = 4
 
 const offset = defineModel<{ x: number; y: number }>('offset', { default: () => ({ x: 0, y: 0 }) })
 const scale = defineModel<number>('scale', { default: 1 })
+// Only when the user moves or zooms the view themselves, not when the models are set from outside.
+const emit = defineEmits<{ navigate: [] }>()
 let dragging = false
 
 function zoomAt(pointX: number, pointY: number, factor: number) {
@@ -18,6 +20,7 @@ function zoomAt(pointX: number, pointY: number, factor: number) {
 
 // Trackpad pinch and Ctrl/Cmd + wheel zoom, plain wheel pans.
 function onWheel(event: WheelEvent) {
+  emit('navigate')
   if (event.ctrlKey || event.metaKey) {
     zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * 0.01))
     return
@@ -32,6 +35,7 @@ function onPointerDown(event: PointerEvent) {
 
 function onPointerMove(event: PointerEvent) {
   if (!dragging) return
+  emit('navigate')
   offset.value = { x: offset.value.x + event.movementX, y: offset.value.y + event.movementY }
 }
 

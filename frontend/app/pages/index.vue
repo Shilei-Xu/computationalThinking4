@@ -8,6 +8,13 @@ const { boards, load, addBoard, renameBoard, removeBoard, addMember } = useBoard
 await loadUser()
 if (user.value) await load()
 
+// Who is in which board changes all the time, so the overview asks again every 10 seconds.
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  timer = setInterval(() => user.value && load(), 10_000)
+})
+onUnmounted(() => clearInterval(timer))
+
 async function onAdd() {
   const name = window.prompt('Wie soll das Board heißen?', 'Neues Board')
   if (name) await navigateTo(`/boards/${await addBoard(name)}`)
@@ -76,9 +83,10 @@ function onRemove(board: Board) {
             <span class="truncate font-medium">{{ board.name }}</span>
             <span class="shrink-0 text-sm text-muted-foreground">{{ new Date(board.createdAt).toLocaleDateString('de-DE') }}</span>
             <span class="ml-auto flex shrink-0 -space-x-2">
+              <!-- A green ring: this member is in the board right now. -->
               <template v-for="member in board.members" :key="member.id">
-                <img v-if="member.avatarUrl" referrerpolicy="no-referrer" :src="member.avatarUrl" :alt="member.name" :title="member.name" class="size-7 rounded-full ring-2 ring-white">
-                <span v-else :title="member.name" class="flex size-7 items-center justify-center rounded-full bg-muted text-xs ring-2 ring-white">{{ member.name[0] }}</span>
+                <img v-if="member.avatarUrl" referrerpolicy="no-referrer" :src="member.avatarUrl" :alt="member.name" :title="member.name" class="size-7 rounded-full ring-2" :class="board.live?.includes(member.id) ? 'ring-green-500' : 'ring-white'">
+                <span v-else :title="member.name" class="flex size-7 items-center justify-center rounded-full bg-muted text-xs ring-2" :class="board.live?.includes(member.id) ? 'ring-green-500' : 'ring-white'">{{ member.name[0] }}</span>
               </template>
             </span>
           </NuxtLink>

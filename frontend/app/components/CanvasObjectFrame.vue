@@ -10,7 +10,10 @@ const HANDLE_CLASSES: Record<Corner, string> = {
 
 // Base component: position, selection, dragging and resize handles shared by every variant.
 // Variants pass their look via `class` and their content via the default slot.
-defineProps<{ object: CanvasObject; selected: boolean; editing: boolean }>()
+// lockedColor: someone else has the object selected. It shows their color and cannot be
+// selected, moved or edited here. Variants do not declare it: as the frame is their root,
+// the attribute falls through to it.
+defineProps<{ object: CanvasObject; selected: boolean; editing: boolean; lockedColor?: string }>()
 const emit = defineEmits<{ grab: [event: PointerEvent, mode: GestureMode]; edit: [] }>()
 
 function onPointerDown(event: PointerEvent, mode: GestureMode) {
@@ -22,8 +25,14 @@ function onPointerDown(event: PointerEvent, mode: GestureMode) {
 <template>
   <div
     class="absolute touch-none"
-    :class="[selected ? 'ring-2 ring-blue-300' : '', editing ? 'cursor-text' : 'cursor-move']"
-    :style="{ left: `${object.x}px`, top: `${object.y}px`, width: `${object.width}px`, height: `${object.height}px` }"
+    :class="[selected ? 'ring-2 ring-blue-300' : '', editing ? 'cursor-text' : 'cursor-move', lockedColor ? 'pointer-events-none' : '']"
+    :style="{
+      left: `${object.x}px`,
+      top: `${object.y}px`,
+      width: `${object.width}px`,
+      height: `${object.height}px`,
+      outline: lockedColor ? `2px solid ${lockedColor}` : undefined,
+    }"
     @pointerdown="onPointerDown($event, 'move')"
     @dblclick="emit('edit')"
   >
