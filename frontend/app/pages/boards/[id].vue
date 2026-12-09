@@ -11,7 +11,9 @@ const VARIANTS: Record<BoardObject['type'], Component> = {
   'circle': CircleShape,
 }
 
-const { objects, load, addObject, resizeObject, updateText, updateStyle } = useBoard()
+const { objects, load, leave, addObject, resizeObject, updateText, updateStyle } = useBoard()
+// Leaving the board closes its live connection.
+onUnmounted(leave)
 const board = await useBoards().getBoard(useRoute().params.id as string)
 if (board) await load(board.id)
 

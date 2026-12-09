@@ -46,6 +46,15 @@ export type StyleChanges = Partial<Pick<TextObject, 'fontSize' | 'bold'>> & { co
 
 export type Rect = Pick<CanvasObject, 'x' | 'y' | 'width' | 'height'>
 
+// Everything that can change on an existing object.
+export type ObjectChanges = Partial<Rect> & StyleChanges & { text?: string }
+
+// What goes over the live connection, in both directions.
+export type LiveCommand =
+  | { type: 'create'; object: BoardObject }
+  | { type: 'update'; id: string; changes: ObjectChanges }
+  | { type: 'delete'; id: string }
+
 export type Corner = 'nw' | 'ne' | 'sw' | 'se'
 export type GestureMode = 'move' | Corner
 

@@ -1,14 +1,16 @@
 import { serve } from '@hono/node-server'
+import { createNodeWebSocket } from '@hono/node-ws'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { auth, FRONTEND_URL } from './auth.js'
 import { boards } from './boards.js'
+import { liveEvents } from './live.js'
 import { requireLogin } from './middleware.js'
-import { objects } from './objects.js'
 
 const PORT = 3001
 
 const app = new Hono()
+const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app })
 
 // The frontend runs on another port, so the browser needs permission to call this API.
 // credentials: the browser may send the login cookies along.
@@ -17,12 +19,15 @@ app.use('*', cors({ origin: FRONTEND_URL, credentials: true }))
 app.get('/', c => c.json({ status: 'ok' }))
 app.route('/auth', auth)
 
-// One place, before all board and object routes: without a login, nothing gets through.
+// One place, before all board routes: without a login, nothing gets through.
 app.use('/boards/*', requireLogin)
-app.use('/objects/*', requireLogin)
 app.route('/boards', boards)
-app.route('/objects', objects)
 
-serve({ fetch: app.fetch, port: PORT }, info => {
+// The live connection of a board. Hono runs every matching handler in the order it was added,
+// so requireLogin and requireBoardMember (from boards.ts) check the handshake first.
+app.get('/boards/:id/live', upgradeWebSocket(liveEvents))
+
+const server = serve({ fetch: app.fetch, port: PORT }, info => {
   console.log(`Backend running on http://localhost:${info.port}`)
 })
+injectWebSocket(server)
