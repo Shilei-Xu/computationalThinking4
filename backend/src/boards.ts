@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { type Env, requireBoardMember } from './middleware.js'
 import { presentUserIds } from './rooms.js'
-import { addMember, deleteBoard, findProfileByEmail, getBoard, insertBoard, listBoards, listObjects, renameBoard } from './storage.js'
+import { isOutOfCredits, summarize } from './summary.js'
+import { addMember, deleteBoard, findProfileByEmail, getBoard, getObject, insertBoard, listBoards, listObjects, renameBoard } from './storage.js'
 
 // REST routes for the boards and for the objects on one board.
 // Who is logged in is already checked in index.ts (requireLogin).
@@ -60,4 +61,20 @@ boards.get('/:id/objects', async (c) => {
   const boardId = c.req.param('id')
   if (!(await getBoard(boardId))) return c.json({ error: 'Board not found' }, 404)
   return c.json(await listObjects(boardId))
+})
+
+// Summarizes the text of a sticky note in one sentence. The frontend puts the answer on a new note.
+boards.post('/:id/objects/:objectId/summary', async (c) => {
+  const object = await getObject(c.req.param('id'), c.req.param('objectId'))
+  if (!object) return c.json({ error: 'Object not found' }, 404)
+  if (object.type !== 'sticky-note' || typeof object.text !== 'string' || !object.text.trim()) {
+    return c.json({ error: 'Only a sticky note with text can be summarized' }, 400)
+  }
+  try {
+    return c.json({ summary: await summarize(object.text) })
+  }
+  catch (error) {
+    if (isOutOfCredits(error)) return c.json({ error: 'Out of AI credits' }, 429)
+    throw error
+  }
 })

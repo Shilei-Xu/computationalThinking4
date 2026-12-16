@@ -107,6 +107,13 @@ export async function listObjects(boardId: string) {
   return data.map(fromObjectRow)
 }
 
+// Filtering by board_id as well: an object id from another board is not found.
+export async function getObject(boardId: string, id: string) {
+  const { data, error } = await supabase.from('objects').select().eq('id', id).eq('board_id', boardId).maybeSingle()
+  if (error) throw new Error(error.message)
+  return data ? fromObjectRow(data) : undefined
+}
+
 // Returns undefined if an object with this id already exists.
 export async function insertObject(boardId: string, object: BoardObject) {
   const { data, error } = await supabase.from('objects').insert({ ...toRow(object), board_id: boardId }).select().single()

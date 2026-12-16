@@ -11,7 +11,7 @@ const VARIANTS: Record<BoardObject['type'], Component> = {
   'circle': CircleShape,
 }
 
-const { objects, load, leave, addObject, resizeObject, updateText, updateStyle } = useBoard()
+const { objects, load, leave, addObject, addCopy, resizeObject, updateText, updateStyle } = useBoard()
 // Leaving the board closes its live connection.
 onUnmounted(leave)
 const board = await useBoards().getBoard(useRoute().params.id as string)
@@ -55,6 +55,33 @@ function onAdd(template: ObjectTemplate) {
   onEdit(objects.value.find(object => object.id === id)!)
 }
 
+// Right click on a sticky note opens its menu; other objects keep the browser's menu.
+const menu = ref<{ objectId: string; x: number; y: number; busy: boolean } | null>(null)
+const { summarize } = useSummary()
+
+function onContextMenu(object: BoardObject, event: MouseEvent) {
+  if (object.type !== 'sticky-note') return
+  event.preventDefault()
+  menu.value = { objectId: object.id, x: event.clientX, y: event.clientY, busy: false }
+}
+
+// The summary lands on a new sticky note right next to the old one, as a normal create command.
+async function onSummarize() {
+  if (!menu.value || !board) return
+  const { objectId } = menu.value
+  menu.value.busy = true
+  try {
+    const summary = await summarize(board.id, objectId)
+    const source = objects.value.find(object => object.id === objectId)
+    if (source) addCopy({ ...source, x: source.x + source.width + GRID_SIZE, text: summary } as BoardObject)
+  }
+  catch (error) {
+    const outOfCredits = (error as { statusCode?: number }).statusCode === 429
+    window.alert(outOfCredits ? 'Keine KI-Credits mehr diese Woche.' : 'Zusammenfassen hat nicht geklappt.')
+  }
+  menu.value = null
+}
+
 function onEdit(object: BoardObject) {
   selectedId.value = object.id
   if ('text' in object) editingId.value = object.id
@@ -83,12 +110,14 @@ function onEdit(object: BoardObject) {
         @edit-end="editingId = null"
         @text="(text: string) => updateText(object.id, text)"
         @resize="(rect: Rect) => resizeObject(object.id, rect)"
+        @contextmenu="(event: MouseEvent) => onContextMenu(object, event)"
       />
       <template v-for="peer in peers" :key="peer.peerId">
         <PeerCursor v-if="peer.cursor" :peer="peer" :x="peer.cursor.x" :y="peer.cursor.y" :scale="scale" />
       </template>
     </InfiniteCanvas>
     <PresenceBar v-model:following="followingId" />
+    <ObjectMenu v-if="menu" :x="menu.x" :y="menu.y" :busy="menu.busy" @summarize="onSummarize" @close="menu = null" />
     <ObjectContextBar
       v-if="selectedObject"
       :object="selectedObject"
