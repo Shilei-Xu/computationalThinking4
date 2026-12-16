@@ -57,7 +57,7 @@ export function othersOf(boardId: string, ws: WSContext) {
   return [...(rooms.get(boardId) ?? [])].filter(([other]) => other !== ws).map(([, peer]) => toPeer(peer))
 }
 
-export function broadcast(boardId: string, sender: WSContext, message: object) {
+export function broadcast(boardId: string, sender: WSContext | undefined, message: object) {
   const text = JSON.stringify(message)
   for (const ws of rooms.get(boardId)?.keys() ?? []) {
     if (ws !== sender) ws.send(text)

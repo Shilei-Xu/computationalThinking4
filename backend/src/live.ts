@@ -19,7 +19,7 @@ function pick(source: Record<string, unknown>, keys: string[]) {
 // Updates are saved once an object has not changed for SAVE_DELAY,
 // so dragging or typing does not write to the database once per pixel or letter.
 const SAVE_DELAY = 300
-const pending = new Map<string, { changes: Record<string, unknown>; timer: ReturnType<typeof setTimeout> }>()
+const pending = new Map<string, { boardId: string; changes: Record<string, unknown>; timer: ReturnType<typeof setTimeout> }>()
 
 function scheduleSave(boardId: string, id: string, changes: Record<string, unknown>) {
   const previous = pending.get(id)
@@ -29,7 +29,17 @@ function scheduleSave(boardId: string, id: string, changes: Record<string, unkno
     pending.delete(id)
     updateObject(boardId, id, merged).catch(console.error)
   }, SAVE_DELAY)
-  pending.set(id, { changes: merged, timer })
+  pending.set(id, { boardId, changes: merged, timer })
+}
+
+// Saves the waiting updates of a board right away, e.g. before the agent reads the board.
+export async function flushPending(boardId: string) {
+  const saves = [...pending].filter(([, entry]) => entry.boardId === boardId).map(([id, entry]) => {
+    clearTimeout(entry.timer)
+    pending.delete(id)
+    return updateObject(boardId, id, entry.changes)
+  })
+  await Promise.all(saves)
 }
 
 function cancelSave(id: string) {
@@ -38,11 +48,13 @@ function cancelSave(id: string) {
 }
 
 // Every command goes to the others in the room right away, then into the database.
-function handle(boardId: string, sender: WSContext, command: Record<string, any>) {
+// Without a sender (the agent's tools), it goes to everyone in the room.
+// Returns the save, so the caller decides how to handle a failed one.
+export async function runCommand(boardId: string, command: Record<string, any>, sender?: WSContext) {
   if (command.type === 'create' && typeof command.object?.id === 'string') {
     const object = pick(command.object, CREATABLE) as BoardObject
     broadcast(boardId, sender, { type: 'create', object })
-    insertObject(boardId, object).catch(console.error)
+    await insertObject(boardId, object)
   }
   else if (command.type === 'update' && typeof command.id === 'string' && command.changes) {
     const changes = pick(command.changes, EDITABLE)
@@ -52,7 +64,7 @@ function handle(boardId: string, sender: WSContext, command: Record<string, any>
   else if (command.type === 'delete' && typeof command.id === 'string') {
     broadcast(boardId, sender, { type: 'delete', id: command.id })
     cancelSave(command.id)
-    deleteObject(boardId, command.id).catch(console.error)
+    await deleteObject(boardId, command.id)
   }
 }
 
@@ -99,7 +111,7 @@ export function liveEvents(c: Context<Env>): WSEvents {
         return // Broken JSON is ignored, the server keeps running.
       }
       if (!command || typeof command !== 'object') return
-      handle(boardId, ws, command)
+      runCommand(boardId, command, ws).catch(console.error)
       handlePresence(boardId, ws, command)
     },
     onClose(_event, ws) {

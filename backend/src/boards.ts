@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import { stream } from 'hono/streaming'
+import { type ChatMessage, chatStream } from './chat.js'
 import { type Env, requireBoardMember } from './middleware.js'
 import { presentUserIds } from './rooms.js'
 import { isOutOfCredits, summarize } from './summary.js'
@@ -77,4 +79,27 @@ boards.post('/:id/objects/:objectId/summary', async (c) => {
     if (isOutOfCredits(error)) return c.json({ error: 'Out of AI credits' }, 429)
     throw error
   }
+})
+
+// Chat with the brainstorming agent about this board. The server keeps no history:
+// the frontend sends the last messages along every time. The answer streams as JSON lines.
+const MAX_MESSAGES = 12
+const MAX_LENGTH = 4000
+
+boards.post('/:id/chat', async (c) => {
+  const body = await c.req.json()
+  const messages: ChatMessage[] = (Array.isArray(body.messages) ? body.messages : [])
+    .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string')
+    .slice(-MAX_MESSAGES)
+    .map((m: ChatMessage) => ({ role: m.role, content: m.content.slice(0, MAX_LENGTH) }))
+  if (messages.at(-1)?.role !== 'user') return c.json({ error: 'The last message must come from the user' }, 400)
+  const view = { x: Number(body.view?.x) || 0, y: Number(body.view?.y) || 0 }
+  const confirmed = body.confirm === true
+
+  c.header('Content-Type', 'application/x-ndjson')
+  return stream(c, async (out) => {
+    for await (const event of chatStream(c.req.param('id'), messages, view, confirmed)) {
+      await out.write(`${JSON.stringify(event)}\n`)
+    }
+  })
 })

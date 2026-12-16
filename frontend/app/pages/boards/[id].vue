@@ -82,6 +82,14 @@ async function onSummarize() {
   menu.value = null
 }
 
+// The canvas point in the middle of the window: the agent places new notes where you look.
+function viewCenter() {
+  return {
+    x: (window.innerWidth / 2 - offset.value.x) / scale.value,
+    y: (window.innerHeight / 2 - offset.value.y) / scale.value,
+  }
+}
+
 function onEdit(object: BoardObject) {
   selectedId.value = object.id
   if ('text' in object) editingId.value = object.id
@@ -117,6 +125,7 @@ function onEdit(object: BoardObject) {
       </template>
     </InfiniteCanvas>
     <PresenceBar v-model:following="followingId" />
+    <ChatPanel :board-id="board.id" :view="viewCenter" />
     <ObjectMenu v-if="menu" :x="menu.x" :y="menu.y" :busy="menu.busy" @summarize="onSummarize" @close="menu = null" />
     <ObjectContextBar
       v-if="selectedObject"
